@@ -11,7 +11,6 @@ import java.net.URI;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 
 public final class MissingModsWindow {
 
@@ -147,11 +146,19 @@ public final class MissingModsWindow {
         close.setPreferredSize(buttonSize);
         close.setFont(close.getFont().deriveFont(Font.BOLD, close.getFont().getSize() * 1.2f));
         close.addActionListener(e -> {
-            Path modsFolder = MissingModsChecker.getModsFolder().toAbsolutePath();
-            if (!openFolder(modsFolder.toFile())) {
-                showTextToCopy(footer, "Could not open the mods folder",
-                    "Could not open the mods folder automatically. Its location is:",
-                    modsFolder.toString());
+            try {
+                Path modsFolder = MissingModsChecker.getModsFolder().toAbsolutePath();
+                if (!openFolder(modsFolder.toFile())) {
+                    showTextToCopy(footer, "Could not open the mods folder",
+                        "Could not open the mods folder automatically. Its location is:",
+                        modsFolder.toString());
+                }
+            } catch (Exception ex) {
+                ex.printStackTrace();
+                JOptionPane.showMessageDialog(footer,
+                    "Failed to open the mods folder:\n" + ex.getMessage(),
+                    "Error",
+                    JOptionPane.ERROR_MESSAGE);
             }
         });
 
@@ -192,13 +199,8 @@ public final class MissingModsWindow {
         return link;
     }
 
-    /**
-     * Opens a URL in the user's browser. Returns false if no method worked.
-     * <p>
-     * java.awt.Desktop does not support BROWSE on many Linux systems (it needs GTK or GNOME
-     * libraries that the game's environment may not provide, e.g. on NixOS), so this falls
-     * back to the platform's own opener command.
-     */
+    // On Linux, Desktop often can't BROWSE or OPEN when Java can't load GTK/GNOME libraries
+    // (e.g. on NixOS), so fall back to xdg-open.
     private static boolean openBrowser(String url) {
         try {
             if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
@@ -206,12 +208,11 @@ public final class MissingModsWindow {
                 return true;
             }
         } catch (Exception e) {
-            MissingModsChecker.LOGGER.warn("Desktop.browse failed for {}, trying the system opener", url, e);
+            MissingModsChecker.LOGGER.warn("Desktop.browse failed for {}, trying xdg-open", url, e);
         }
-        return openWithSystemOpener(url);
+        return openWithXdgOpen(url);
     }
 
-    /** Opens a folder in the file manager. Returns false if no method worked. */
     private static boolean openFolder(File folder) {
         try {
             if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.OPEN)) {
@@ -219,30 +220,20 @@ public final class MissingModsWindow {
                 return true;
             }
         } catch (Exception e) {
-            MissingModsChecker.LOGGER.warn("Desktop.open failed for {}, trying the system opener", folder, e);
+            MissingModsChecker.LOGGER.warn("Desktop.open failed for {}, trying xdg-open", folder, e);
         }
-        return openWithSystemOpener(folder.getAbsolutePath());
+        return openWithXdgOpen(folder.getAbsolutePath());
     }
 
-    private static boolean openWithSystemOpener(String target) {
-        String os = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
-        String[] command;
-        if (os.contains("win")) {
-            command = new String[] { "rundll32", "url.dll,FileProtocolHandler", target };
-        } else if (os.contains("mac")) {
-            command = new String[] { "open", target };
-        } else {
-            command = new String[] { "xdg-open", target };
-        }
-
+    private static boolean openWithXdgOpen(String target) {
         try {
-            new ProcessBuilder(command)
+            new ProcessBuilder("xdg-open", target)
                 .redirectOutput(ProcessBuilder.Redirect.DISCARD)
                 .redirectError(ProcessBuilder.Redirect.DISCARD)
                 .start();
             return true;
         } catch (Exception e) {
-            MissingModsChecker.LOGGER.warn("Could not run {} to open {}", command[0], target, e);
+            MissingModsChecker.LOGGER.warn("Could not run xdg-open to open {}", target, e);
             return false;
         }
     }
